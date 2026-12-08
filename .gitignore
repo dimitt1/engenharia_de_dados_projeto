@@ -1,6 +1,7 @@
 .env
 *.pem
 *.key
+parte3-etl/project-config.json
 
 __pycache__/
 .venv/

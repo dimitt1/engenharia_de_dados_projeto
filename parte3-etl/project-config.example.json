@@ -1,0 +1,70 @@
+{
+  "metadataBaseFolder": "${PROJECT_HOME}/metadata",
+  "unitTestsBasePath": "${PROJECT_HOME}",
+  "dataSetsCsvFolder": "${PROJECT_HOME}/datasets",
+  "enforcingExecutionInHome": true,
+  "config": {
+    "variables": [
+      {
+        "name": "DW_DB",
+        "value": "universidade",
+        "description": "Nome do banco de dados do DW (PostgreSQL)"
+      },
+      {
+        "name": "DW_ETL_USER",
+        "value": "etl_user",
+        "description": "Usuário dedicado do banco de dados do DW (PostgreSQL)"
+      },
+      {
+        "name": "DW_ETL_PASSWORD",
+        "value": "SUA_SENHA_POSTGRES",
+        "description": "Senha do banco de dados do DW (PostgreSQL)"
+      },
+      {
+        "name": "PG_HOST",
+        "value": "engdados-postgres.cbgj9tyqfgea.us-east-1.rds.amazonaws.com",
+        "description": "Host do servidor PostgreSQL"
+      },
+      {
+        "name": "PG_PORT",
+        "value": "5432",
+        "description": "Porta do servidor PostgreSQL"
+      },
+      {
+        "name": "PG_DB",
+        "value": "universidade",
+        "description": "Nome do banco de dados relacional de origem (Parte 1)"
+      },
+      {
+        "name": "PG_USER",
+        "value": "etl_user",
+        "description": "Usuário de leitura do banco relacional de origem (Parte 1)"
+      },
+      {
+        "name": "PG_PASSWORD",
+        "value": "SUA_SENHA_POSTGRES_ORIGEM",
+        "description": "Senha do banco relacional de origem (Parte 1)"
+      },
+      {
+        "name": "MONGO_HOST",
+        "value": "52.0.146.100",
+        "description": "Host do servidor MongoDB"
+      },
+      {
+        "name": "MONGO_PORT",
+        "value": "27017",
+        "description": "Porta do servidor MongoDB"
+      },
+      {
+        "name": "MONGO_USER",
+        "value": "admin",
+        "description": "Usuário de autenticação do MongoDB"
+      },
+      {
+        "name": "MONGO_PASS",
+        "value": "SUA_SENHA_MONGODB",
+        "description": "Senha de autenticação do MongoDB"
+      }
+    ]
+  }
+}

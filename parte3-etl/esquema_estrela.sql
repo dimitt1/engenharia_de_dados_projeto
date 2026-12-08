@@ -1,5 +1,7 @@
 BEGIN;
 
+DROP SCHEMA IF EXISTS dw CASCADE;
+
 CREATE SCHEMA dw;
 
 -- A decomposição Unicode permite retirar os acentos sem instalar extensões.
