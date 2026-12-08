@@ -1,0 +1,371 @@
+\documentclass[12pt, a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[top=1cm, bottom=3cm, left=3cm, right=2.5cm]{geometry}
+\usepackage{sbc-template}
+\usepackage{titlesec}
+\usepackage{listings}
+\usepackage{graphicx,url}
+\usepackage{xcolor}
+\usepackage{subcaption}
+\usepackage[font=footnotesize]{caption}
+\usepackage{fix-cm}
+\usepackage[pdftex]{hyperref}
+\usepackage[brazil]{babel}
+\usepackage{times}
+\usepackage{afterpage}
+\usepackage{adjustbox}
+\usepackage{enumitem}
+\usepackage{indentfirst}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning}
+
+\lstdefinelanguage{json}{
+    basicstyle=\footnotesize\ttfamily,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    stepnumber=1,
+    numbersep=6pt,
+    showstringspaces=false,
+    breaklines=true,
+    frame=single,
+    tabsize=2,
+    string=[s]{"}{"},
+    stringstyle=\color{blue!70!black},
+    comment=[l]{//},
+    commentstyle=\color{gray},
+    morekeywords={true,false,null},
+    keywordstyle=\color{purple!80!black}\bfseries,
+}
+
+\lstset{
+    inputencoding=utf8,
+    extendedchars=true,
+    literate=
+      {á}{{\'a}}1 {à}{{\`a}}1 {ã}{{\~a}}1 {â}{{\^a}}1
+      {é}{{\'e}}1 {ê}{{\^e}}1 {í}{{\'i}}1
+      {ó}{{\'o}}1 {ô}{{\^o}}1 {õ}{{\~o}}1 {ú}{{\'u}}1 {ç}{{\c{c}}}1
+      {Á}{{\'A}}1 {À}{{\`A}}1 {Ã}{{\~A}}1 {Â}{{\^A}}1
+      {É}{{\'E}}1 {Ê}{{\^E}}1 {Í}{{\'I}}1
+      {Ó}{{\'O}}1 {Ô}{{\^O}}1 {Õ}{{\~O}}1 {Ú}{{\'U}}1 {Ç}{{\c{C}}}1
+}
+
+\title{\hspace{-2cm}
+  \begin{minipage}[c]{0.1\textwidth}
+  \includegraphics[width=\linewidth]{imagens/ufs logo.png}
+  \end{minipage}
+  \hspace{0cm}
+  \begin{minipage}[c]{0.8\textwidth}
+  \centering
+  \textbf{UNIVERSIDADE FEDERAL DE SERGIPE}\\
+  \textbf{DEPARTAMENTO DE COMPUTAÇÃO}\\
+  \textbf{ENGENHARIA DE DADOS}\\
+  \textbf{MAPEAMENTO E CRUD NOSQL}
+  \end{minipage}}
+
+\author{Dimitri Martins Oliveira\inst{1}, Nayara Oliveira Santos,\inst{1} Péricles dos Santos Leite\inst{1}}
+
+\address{Departamento de Computação -- Universidade Federal de Sergipe (UFS)\\
+  \email{\{dimitri.oliveira,nayara.oliveira,pericles.leite\}@dcomp.ufs.br} \vspace{-0.2cm}
+}
+
+\begin{document}
+
+\maketitle
+\vspace{0.8cm}
+
+\section{Introdução}
+
+Este relatório apresenta o projeto lógico NoSQL e a implementação da camada de manipulação de dados (CRUD) referentes à \textbf{Parte 2} do Trabalho Prático da disciplina de Engenharia de Dados. O objetivo central desta etapa é mapear integralmente as 16 tabelas do esquema relacional \texttt{universidade} para o SGBD orientado a documentos \textbf{MongoDB}, hospedado em uma instância EC2 na AWS, garantindo as restrições de integridade do modelo original e disponibilizando uma API REST para operações de CRUD sobre usuários, cursos, estudantes e vínculos.
+
+Além de atender aos requisitos de modelagem e manipulação da Parte 2, o esquema projetado foi estruturado para preservar toda a semântica dos dados do \textit{dump} original, de modo a servir diretamente como uma das fontes de extração na \textbf{Parte 3} do projeto (integração via pipelines de ETL no Apache Hop para povoamento de um Data Warehouse em esquema estrela).
+
+\section{Bancos NoSQL e Estratégia de Mapeamento}
+
+Os bancos de dados NoSQL surgiram para atender cenários que demandam flexibilidade de esquema, escalabilidade horizontal e maior aderência aos padrões de acesso das aplicações. De forma geral, esses sistemas dividem-se em quatro famílias principais:
+
+\begin{itemize}
+    \item \textbf{Chave-Valor} (ex.: Redis, DynamoDB): armazenam pares simples de chave e valor opaco, ideais para cache e sessões, mas limitados para consultas por atributos internos.
+    \item \textbf{Colunar / Família de Colunas} (ex.: Apache Cassandra, HBase): organizam dados por famílias de colunas voltadas a alta taxa de escrita e consultas previamente definidas por chave de partição.
+    \item \textbf{Grafos} (ex.: Neo4j): modelam nós e arestas explicitamente, indicados para dados altamente conectados e consultas de travessia profunda.
+    \item \textbf{Orientado a Documentos} (ex.: MongoDB): armazena registros como documentos semiestruturados (JSON/BSON), suportando objetos aninhados, arrays nativos, validação de esquema (\texttt{\$jsonSchema}) e índices secundários ricos.
+\end{itemize}
+
+Para o domínio acadêmico do esquema \texttt{universidade}, o modelo orientado a documentos do \textbf{MongoDB} se mostra adequado porque permite representar naturalmente atributos multivalorados (como os múltiplos e-mails e telefones de um usuário) e agrupar entidades dependentes em um único documento, reduzindo a necessidade de junções (\texttt{\$lookup}) em consultas frequentes.
+
+\subsection{Critérios de Embutimento vs. Referenciamento}
+
+Na conversão do projeto lógico relacional para documentos, adotamos dois critérios claros para decidir entre \textbf{embutimento (\textit{embedding})} e \textbf{referenciamento (\textit{referencing})}:
+
+\begin{enumerate}
+    \item \textbf{Embutimento:} aplicado quando uma tabela relacional representa uma entidade dependente (ou tabela associativa) fortemente acoplada a uma entidade pai, com cardinalidade limitada e consultada quase sempre em conjunto com o pai. Foi o caso de \texttt{vinculo} em \texttt{estudantes}, de \texttt{leciona}, \texttt{alocacao} e \texttt{cursa} em \texttt{turmas}, e de \texttt{plano} em \texttt{projetos}.
+    \item \textbf{Referenciamento:} mantido para entidades independentes, compartilhadas por múltiplas coleções ou que possuem ciclo de vida próprio (como \texttt{usuarios}, \texttt{professores}, \texttt{departamentos}, \texttt{cursos}, \texttt{disciplinas}, \texttt{semestres}, \texttt{salas} e \texttt{horarios}), evitando duplicação excessiva e anomalias de atualização.
+\end{enumerate}
+
+O fluxo de transformação das 16 tabelas relacionais em 11 coleções do MongoDB é resumido na Figura~\ref{fig:fluxo_mapeamento}.
+
+\begin{figure}[H]
+\centering
+\makebox[\textwidth][c]{
+\begin{tikzpicture}[
+    node distance=0.8cm,
+    caixa/.style={
+        rectangle,
+        rounded corners,
+        draw=black,
+        align=center,
+        minimum width=3.4cm,
+        minimum height=1.1cm,
+        font=\small
+    },
+    seta/.style={-{Latex}, thick}
+]
+    \node (sql) [caixa] {Esquema Relacional\\(\textbf{16 tabelas} SQL)};
+    \node (ref) [caixa, right=of sql, xshift=0.6cm, yshift=1.1cm] {8 Coleções\\por Referência};
+    \node (emb) [caixa, right=of sql, xshift=0.6cm, yshift=-1.1cm] {3 Coleções com\\Embutimento (8 tabelas)};
+    \node (mongo) [caixa, right=of sql, xshift=5.2cm] {MongoDB (\texttt{universidade})\\\textbf{11 coleções} + \texttt{\$jsonSchema}\\+ Índices \texttt{UNIQUE}};
+
+    \draw [seta] (sql) -- (ref);
+    \draw [seta] (sql) -- (emb);
+    \draw [seta] (ref) -- (mongo);
+    \draw [seta] (emb) -- (mongo);
+\end{tikzpicture}
+}
+\caption{Visão geral da consolidação das 16 tabelas relacionais em 11 coleções no MongoDB.}
+\label{fig:fluxo_mapeamento}
+\end{figure}
+
+\section{Mapeamento Completo do Esquema \texttt{universidade}}
+
+Em todas as coleções, optou-se por manter o campo \texttt{\_id} padrão do MongoDB (\texttt{ObjectId}) intacto, sem sobrescrevê-lo com chaves naturais (como \texttt{cpf} ou \texttt{mat\_estudante}). Como o \texttt{\_id} é imutável no MongoDB, essa escolha evita bloqueios em eventuais atualizações de chaves naturais, enquanto a unicidade das chaves primárias originais é assegurada por índices \texttt{UNIQUE}.
+
+A Tabela~\ref{tab:resumo_mapeamento} apresenta a correspondência completa entre as 16 tabelas do esquema relacional e as 11 coleções criadas no banco \texttt{universidade}.
+
+\begin{table}[H]
+\centering
+\caption{Correspondência entre as 16 tabelas SQL e as 11 coleções no MongoDB.}
+\label{tab:resumo_mapeamento}
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{llll}
+\toprule
+\textbf{Tabela(s) SQL} & \textbf{Coleção MongoDB} & \textbf{Estratégia} & \textbf{Chave(s) / Observação} \\
+\midrule
+\texttt{usuario} & \texttt{usuarios} & Referência & PK: \texttt{cpf}; UQ parcial: \texttt{login} \\
+\texttt{professor} & \texttt{professores} & Referência & PK: \texttt{mat\_professor}; UQ parcial: \texttt{cpf} \\
+\texttt{departamento} & \texttt{departamentos} & Referência & PK: \texttt{cod\_depto}; \texttt{orcamento > 0} \\
+\texttt{curso} & \texttt{cursos} & Referência & PK: \texttt{id\_curso}; UQ composta \\
+\texttt{disciplina} & \texttt{disciplinas} & Referência & PK: \texttt{cod\_disc}; auto-ref. \texttt{pre\_req} \\
+\texttt{semestre} & \texttt{semestres} & Referência & PK composta: \texttt{(ano, semestre)} \\
+\texttt{sala} & \texttt{salas} & Referência & PK: \texttt{id\_sala} \\
+\texttt{horario} & \texttt{horarios} & Referência & PK: \texttt{id\_horario} \\
+\texttt{estudante}, \texttt{vinculo} & \texttt{estudantes} & Embutimento & Embute array \texttt{vinculos[]} \\
+\texttt{turma}, \texttt{leciona}, \texttt{alocacao}, \texttt{cursa} & \texttt{turmas} & Embutimento & Embute \texttt{professores[]}, \texttt{alocacoes[]}, \texttt{cursa[]} \\
+\texttt{projeto}, \texttt{plano} & \texttt{projetos} & Embutimento & Embute array \texttt{planos[]} \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection{Coleções por Referência}
+
+As oito coleções independentes preservam a granularidade das tabelas originais, adaptando os tipos SQL para tipos BSON nativos:
+
+\begin{itemize}
+    \item \textbf{\texttt{usuarios}:} armazena \texttt{cpf} (obrigatório, string com 11 a 13 dígitos), \texttt{nome} (obrigatório, até 100 caracteres), \texttt{data\_nascimento} (BSON \texttt{date} ou \texttt{null}), \texttt{login} (até 45 caracteres) e \texttt{senha} (até 32 caracteres). Os campos \texttt{email} e \texttt{telefone} foram mapeados diretamente como arrays de strings nativos (\texttt{array} ou \texttt{null}), eliminando a necessidade de colunas delimitadas ou tabelas auxiliares.
+    \item \textbf{\texttt{professores}:} armazena \texttt{mat\_professor} (obrigatório, até 7 caracteres), referência \texttt{cpf} para \texttt{usuarios}, referência \texttt{departamento} para \texttt{departamentos}, \texttt{formacao} (enum: \textit{Graduação}, \textit{Especialização}, \textit{Mestrado}, \textit{Doutorado}), \texttt{data\_admissao}, \texttt{tipo\_jornada\_trabalho} (enum: \textit{20h}, \textit{40h}, \textit{DE}) e \texttt{salario}.
+    \item \textbf{\texttt{departamentos}:} armazena \texttt{cod\_depto} (obrigatório, até 5 caracteres), \texttt{nome} (obrigatório, até 50 caracteres), referência \texttt{chefe} para \texttt{professores}, \texttt{orcamento} (estritamente maior que zero quando informado) e \texttt{comissal}.
+    \item \textbf{\texttt{cursos}:} armazena \texttt{id\_curso} (inteiro obrigatório), \texttt{nome} (obrigatório), \texttt{grau} (enum: \textit{Bacharelado}, \textit{Licenciatura Plena}), \texttt{turno} (obrigatório; enum: \textit{Matutino}, \textit{Vespertino}, \textit{Noturno}, \textit{Turno Indefinido}), \texttt{campus} e \texttt{nivel} (enum: \textit{Graduação}, \textit{Mestrado}, \textit{Doutorado}, \textit{Lato}). Possui chave única composta em \texttt{(nome, turno, campus, nivel)}.
+    \item \textbf{\texttt{disciplinas}:} armazena \texttt{cod\_disc} (obrigatório, até 8 caracteres), \texttt{nome} (obrigatório, até 40 caracteres), auto-referência \texttt{pre\_req} (até 8 caracteres), \texttt{creditos} (inteiro entre 1 e 11) e \texttt{depto\_responsavel} (referência a \texttt{departamentos}).
+    \item \textbf{\texttt{semestres}:} armazena a chave composta obrigatória \texttt{(ano, semestre)} e as datas \texttt{data\_inicio} e \texttt{data\_fim} (corrigindo o erro de digitação \texttt{data\_fom} presente no script SQL original).
+    \item \textbf{\texttt{salas}:} armazena \texttt{id\_sala} (inteiro obrigatório) e \texttt{descricao}.
+    \item \textbf{\texttt{horarios}:} armazena \texttt{id\_horario} (inteiro obrigatório), \texttt{dia} (obrigatório, até 15 caracteres) e \texttt{slot} (inteiro obrigatório).
+\end{itemize}
+
+\subsection{Coleções com Embutimento}
+
+Três coleções absorveram as demais tabelas relacionais por meio de subdocumentos e arrays embutidos, simplificando a leitura de registros compostos.
+
+\subsubsection{Coleção \texttt{estudantes} (embute \texttt{vinculo})}
+
+Cada estudante possui poucos vínculos acadêmicos ao longo de sua trajetória na universidade, e esses vínculos não fazem sentido isolados do discente. Por isso, a tabela \texttt{vinculo} foi embutida no array \texttt{vinculos} dentro de \texttt{estudantes}, mantendo referência ao curso via \texttt{id\_curso}.
+
+\begin{lstlisting}[language=json]
+{
+  "mat_estudante": "E101",
+  "cpf": "22222222201",
+  "mc": 7.0,
+  "ano_ingresso": 2021,
+  "vinculos": [
+    {
+      "id_vinculo": 1,
+      "id_curso": 3,
+      "data_entrada": null,
+      "status": "Ativo",
+      "data_saida": null
+    }
+  ]
+}
+\end{lstlisting}
+
+\subsubsection{Coleção \texttt{turmas} (embute \texttt{leciona}, \texttt{alocacao} e \texttt{cursa})}
+
+No modelo relacional, consultar uma turma completa exige junções entre \texttt{turma}, \texttt{leciona}, \texttt{alocacao} e \texttt{cursa}. No MongoDB, esses três relacionamentos foram incorporados ao documento da turma: \texttt{professores} como array de matrículas com \texttt{uniqueItems: true}, \texttt{alocacoes} com pares \texttt{(id\_horario, id\_sala)}, e \texttt{cursa} com os estudantes matriculados e suas respectivas notas. Essa estrutura também facilita diretamente a extração das métricas de aprovados, reprovados e média de notas na Parte 3.
+
+\begin{lstlisting}[language=json]
+{
+  "id_turma": 7,
+  "cod_disc": "COMP0196",
+  "numero": 1,
+  "ano": 2017,
+  "semestre": 2,
+  "professores": ["P300"],
+  "alocacoes": [],
+  "cursa": [
+    { "mat_estudante": "E112", "nota": 4.1 },
+    { "mat_estudante": "E102", "nota": 10.0 },
+    { "mat_estudante": "E104", "nota": 7.0 },
+    { "mat_estudante": "E109", "nota": 8.0 }
+  ]
+}
+\end{lstlisting}
+
+\subsubsection{Coleção \texttt{projetos} (embute \texttt{plano})}
+
+Os planos de trabalho pertencem exclusivamente a um projeto específico e possuem cardinalidade reduzida por projeto. Assim, a tabela \texttt{plano} foi embutida no array \texttt{planos} dentro de \texttt{projetos}, referenciando \texttt{mat\_professor} e \texttt{mat\_estudante}.
+
+\begin{lstlisting}[language=json]
+{
+  "id_projeto": 1,
+  "descricao": "Projeto 1",
+  "planos": [
+    { "mat_professor": "P100", "mat_estudante": "E103", "ano": 2018 },
+    { "mat_professor": "P100", "mat_estudante": "E109", "ano": 2018 }
+  ]
+}
+\end{lstlisting}
+
+\section{Garantia das Restrições de Integridade}
+
+Como o MongoDB não impõe esquema rígido nem chaves estrangeiras por padrão, as restrições do modelo relacional foram distribuídas entre a \textbf{camada de banco de dados} (via \texttt{\$jsonSchema} e índices) e a \textbf{camada de aplicação} (na API FastAPI).
+
+\subsection{Restrições de Domínio e \texttt{NOT NULL}}
+
+Todas as 11 coleções são criadas no script \texttt{init\_schema.py} com validadores \texttt{\$jsonSchema} nativos do MongoDB:
+
+\begin{itemize}
+    \item \textbf{\texttt{NOT NULL}:} garantido pela cláusula \texttt{required} combinada com tipos que não aceitam \texttt{null} (por exemplo, \texttt{"bsonType": "string"} em vez de \texttt{["string", "null"]}).
+    \item \textbf{Domínios e \texttt{CHECK}:} garantidos por \texttt{enum} (grau, turno, nível, formação, jornada e status do estudante), \texttt{pattern} (regex \verb|^[0-9]{11,13}$| para CPF), \texttt{maxLength} (limites de \texttt{VARCHAR}), \texttt{minimum}/\texttt{maximum} (\texttt{creditos} entre 1 e 11), \texttt{exclusiveMinimum} (\texttt{orcamento > 0}) e \texttt{uniqueItems: true} em \texttt{turmas.professores}.
+\end{itemize}
+
+\subsection{Restrições de Chave (PK e \texttt{UNIQUE})}
+
+As chaves primárias e restrições \texttt{UNIQUE} do PostgreSQL foram traduzidas em índices únicos no MongoDB. Um cuidado importante foi o tratamento de campos opcionais com restrição de unicidade (como \texttt{usuarios.login}, \texttt{professores.cpf} e \texttt{estudantes.cpf}): diferentemente do PostgreSQL, um índice único comum no MongoDB aceita apenas um documento com valor \texttt{null}. Para reproduzir o comportamento relacional, foram criados \textbf{índices parciais} com \texttt{partialFilterExpression}:
+
+\begin{lstlisting}[language=Python, basicstyle=\footnotesize\ttfamily, frame=single, numbers=left, numberstyle=\tiny\color{gray}, breaklines=true]
+db.usuarios.create_index(
+    [("login", ASCENDING)],
+    unique=True,
+    partialFilterExpression={"login": {"$type": "string"}},
+    name="uq_usuario_login",
+)
+\end{lstlisting}
+
+O mesmo recurso foi aplicado às chaves dentro de arrays embutidos (\texttt{pk\_vinculo} em \texttt{estudantes.vinculos.id\_vinculo}, \texttt{uq\_alocacao} em \texttt{turmas.alocacoes} e \texttt{pk\_plano} em \texttt{projetos.planos}), usando \texttt{\$exists: True} para que documentos com arrays vazios não entrem em conflito. Além disso, como índices \textit{multikey} do MongoDB não impedem valores duplicados dentro do \textit{mesmo} array de um único documento, a API reforça essa checagem antes de inserir um novo vínculo.
+
+\subsection{Integridade Referencial}
+
+As verificações de chave estrangeira e ações em cascata foram implementadas na camada de aplicação (\texttt{app.py}):
+
+\begin{itemize}
+    \item \textbf{Inserção/atualização de \texttt{estudantes}:} exige que o \texttt{cpf} informado (quando não nulo) exista na coleção \texttt{usuarios}.
+    \item \textbf{Inserção/atualização de \texttt{vinculos}:} exige que o \texttt{id\_curso} informado (quando não nulo) exista na coleção \texttt{cursos} e impede duplicidade de \texttt{id\_vinculo}.
+    \item \textbf{Remoção de \texttt{usuarios} (\texttt{DELETE /usuarios/\{cpf\}}):} aplica \texttt{ON DELETE SET NULL} definindo \texttt{cpf: null} em \texttt{estudantes} e \texttt{professores}.
+    \item \textbf{Remoção de \texttt{cursos} (\texttt{DELETE /cursos/\{id\_curso\}}):} aplica \texttt{ON DELETE SET NULL} sobre os elementos correspondentes em \texttt{estudantes.vinculos[].id\_curso} utilizando \texttt{array\_filters}.
+    \item \textbf{Remoção de \texttt{estudantes} (\texttt{DELETE /estudantes/\{mat\_estudante\}}):} bloqueia a exclusão com HTTP \texttt{409 Conflict} se o discente estiver referenciado em \texttt{projetos.planos} (replicando a restrição de chave primária em \texttt{plano}); caso contrário, remove o estudante (junto aos seus vínculos embutidos) e aplica \texttt{ON DELETE CASCADE} via \texttt{\$pull} em \texttt{turmas.cursa}.
+\end{itemize}
+
+A Tabela~\ref{tab:restricoes} sintetiza a divisão de responsabilidades entre banco e aplicação.
+
+\begin{table}[H]
+\centering
+\caption{Mecanismos utilizados para garantir cada tipo de restrição.}
+\label{tab:restricoes}
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{lll}
+\toprule
+\textbf{Tipo de Restrição} & \textbf{Camada} & \textbf{Mecanismo Aplicado} \\
+\midrule
+Domínio e \texttt{CHECK} & Banco + Aplicação & \texttt{\$jsonSchema} (\texttt{enum}, \texttt{pattern}, limites) e Pydantic \\
+\texttt{NOT NULL} & Banco + Aplicação & \texttt{required} + \texttt{bsonType} sem \texttt{null} e campos obrigatórios \\
+Chave (PK / \texttt{UNIQUE}) & Banco (+ App p/ array) & Índices \texttt{UNIQUE} simples, compostos e parciais \\
+Integridade Referencial & Aplicação & Checagem de FK, \texttt{SET NULL}, \texttt{CASCADE} (\texttt{\$pull}) e bloqueio \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\section{Implementação do CRUD e Infraestrutura}
+
+O banco MongoDB foi provisionado em uma instância EC2 na AWS e acessado via string de conexão configurada na variável de ambiente \texttt{MONGO\_URI} (armazenada em arquivo \texttt{.env} fora do controle de versão). A aplicação foi desenvolvida em \textbf{Python 3} com \textbf{PyMongo}, \textbf{FastAPI}, \textbf{Pydantic} e \textbf{Uvicorn}, organizada nos seguintes módulos em \texttt{parte2-nosql/}:
+
+\begin{itemize}
+    \item \texttt{db.py}: centraliza o carregamento do \texttt{.env} e a conexão com o banco \texttt{universidade}.
+    \item \texttt{init\_schema.py}: recria de forma idempotente as 11 coleções com validadores \texttt{\$jsonSchema} e todos os índices \texttt{UNIQUE}.
+    \item \texttt{seed.py}: povoa o MongoDB com todos os registros originais do \textit{dump} SQL já convertidos para a estrutura de documentos embutidos (28 usuários, 15 professores, 6 departamentos, 5 cursos, 13 estudantes com 13 vínculos, 5 projetos com 6 planos, 19 disciplinas, 2 semestres e 27 turmas com 22 associações de docência e 69 matrículas em \texttt{cursa}).
+    \item \texttt{schemas.py}: define os modelos Pydantic de entrada e atualização espelhando os domínios do banco.
+    \item \texttt{app.py}: expõe a API REST com documentação interativa via Swagger UI (\texttt{/docs}), convertendo datas entre \texttt{datetime.date} e BSON \texttt{datetime}, serializando o retorno sem expor \texttt{\_id} e traduzindo erros de chave duplicada (\texttt{409}) e validação (\texttt{400}).
+\end{itemize}
+
+A Tabela~\ref{tab:rotas} lista os endpoints implementados para as quatro entidades exigidas no CRUD.
+
+\begin{table}[H]
+\centering
+\caption{Endpoints REST implementados na API CRUD (Parte 2).}
+\label{tab:rotas}
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{lll}
+\toprule
+\textbf{Recurso} & \textbf{Método e Rota} & \textbf{Operação} \\
+\midrule
+Usuários & \texttt{GET /usuarios}, \texttt{GET /usuarios/\{cpf\}} & Listagem e consulta por CPF \\
+ & \texttt{POST /usuarios}, \texttt{PUT /usuarios/\{cpf\}} & Criação e atualização parcial \\
+ & \texttt{DELETE /usuarios/\{cpf\}} & Remoção + \texttt{SET NULL} em estudantes/professores \\
+\midrule
+Cursos & \texttt{GET /cursos}, \texttt{GET /cursos/\{id\_curso\}} & Listagem e consulta por ID \\
+ & \texttt{POST /cursos}, \texttt{PUT /cursos/\{id\_curso\}} & Criação (autoincremento opcional) e atualização \\
+ & \texttt{DELETE /cursos/\{id\_curso\}} & Remoção + \texttt{SET NULL} em \texttt{vinculos[]} \\
+\midrule
+Estudantes & \texttt{GET /estudantes}, \texttt{GET /estudantes/\{mat\_estudante\}} & Listagem e consulta por matrícula \\
+ & \texttt{POST /estudantes}, \texttt{PUT /estudantes/\{mat\_estudante\}} & Criação e atualização (validando FK de CPF) \\
+ & \texttt{DELETE /estudantes/\{mat\_estudante\}} & Bloqueio se em \texttt{planos}; \texttt{CASCADE} em \texttt{cursa} \\
+\midrule
+Vínculos & \texttt{GET /estudantes/\{mat\_estudante\}/vinculos} & Listagem dos vínculos embutidos \\
+ & \texttt{POST /estudantes/\{mat\_estudante\}/vinculos} & Inclusão via \texttt{\$push} (validando FK de curso) \\
+ & \texttt{PUT /estudantes/\{mat\_estudante\}/vinculos/\{id\_vinculo\}} & Atualização posicional (\texttt{vinculos.\$.campo}) \\
+ & \texttt{DELETE /estudantes/\{mat\_estudante\}/vinculos/\{id\_vinculo\}} & Remoção do subdocumento via \texttt{\$pull} \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection{Execução do Projeto}
+
+Com as dependências instaladas e o arquivo \texttt{.env} configurado com a \texttt{MONGO\_URI} da instância EC2, o ambiente é inicializado em três comandos a partir da pasta \texttt{parte2-nosql/}:
+
+\begin{enumerate}
+    \item \texttt{python init\_schema.py} -- cria as 11 coleções, validadores e índices;
+    \item \texttt{python seed.py} -- insere a carga inicial completa do esquema \texttt{universidade};
+    \item \texttt{uvicorn app:app --reload} -- inicia a API e disponibiliza o Swagger UI em \texttt{http://127.0.0.1:8000/docs}.
+\end{enumerate}
+
+A execução prática de todas as operações de CRUD e seus respectivos efeitos no banco de dados são demonstrados no vídeo enviado junto ao repositório do projeto.
+
+\section{Conclusão}
+
+A migração do esquema \texttt{universidade} para o MongoDB evidenciou na prática as diferenças de modelagem entre bancos relacionais e orientados a documentos. Enquanto o embutimento reduziu o número de estruturas de 16 tabelas para 11 coleções e aproximou os dados da forma como são consultados, a ausência de chaves estrangeiras nativas exigiu disciplina na combinação de validadores \texttt{\$jsonSchema}, índices parciais e checagens explícitas na camada de aplicação.
+
+Com todas as coleções populadas, restrições preservadas e o CRUD validado sobre a instância na AWS, a base NoSQL encontra-se consistente tanto para manipulação direta via API quanto para alimentar os pipelines de integração no Apache Hop na etapa seguinte do trabalho.
+
+\end{document}
