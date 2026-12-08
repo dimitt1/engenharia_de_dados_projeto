@@ -1,25 +1,13 @@
-import os
 from datetime import datetime
-from dotenv import load_dotenv
-from pymongo import MongoClient
 
-load_dotenv()
-
-MONGO_URI = os.getenv("MONGO_URI")
-if not MONGO_URI:
-    raise ValueError("MONGO_URI não encontrada no arquivo .env")
-
-client = MongoClient(MONGO_URI)
-db = client["universidade"]
+from db import get_db
 
 
 def dt(ano: int, mes: int, dia: int) -> datetime:
     return datetime(ano, mes, dia)
 
 
-# ==============================================================================
-# 1. DEPARTAMENTOS (já com os UPDATEs de chefe aplicados)
-# ==============================================================================
+# Departamentos já com os chefes definidos (equivalente aos UPDATEs do dump SQL)
 departamentos = [
     {"cod_depto": "DCOMP", "nome": "Departamento de Computação", "chefe": "P100", "orcamento": 10000.0, "comissal": 1000.0},
     {"cod_depto": "DCOM2", "nome": "Departamento de Computação", "chefe": None, "orcamento": 5000.0, "comissal": 0.0},
@@ -29,9 +17,6 @@ departamentos = [
     {"cod_depto": "DEL", "nome": "Departamento de Engenharia Elétrica", "chefe": None, "orcamento": None, "comissal": 0.0},
 ]
 
-# ==============================================================================
-# 2. USUARIOS (15 professores + 13 estudantes = 28)
-# ==============================================================================
 usuarios = [
     # Professores
     {"cpf": "11111111100", "nome": "Prof A", "data_nascimento": dt(1980, 3, 5), "email": ["profA@email.com"], "telefone": ["99998888", "88889999"], "login": "profa", "senha": "senha1"},
@@ -65,9 +50,6 @@ usuarios = [
     {"cpf": "22222222213", "nome": "Ramakrishnam Raghu", "data_nascimento": dt(1965, 8, 22), "email": None, "telefone": None, "login": "raghu", "senha": "s12"},
 ]
 
-# ==============================================================================
-# 3. PROFESSORES (15)
-# ==============================================================================
 professores = [
     {"mat_professor": "P100", "cpf": "11111111100", "departamento": "DCOMP", "formacao": "Doutorado", "data_admissao": None, "tipo_jornada_trabalho": "20h", "salario": 2000.0},
     {"mat_professor": "P200", "cpf": "11111111101", "departamento": "DCOMP", "formacao": "Doutorado", "data_admissao": None, "tipo_jornada_trabalho": "20h", "salario": 2000.0},
@@ -86,9 +68,6 @@ professores = [
     {"mat_professor": "P1500", "cpf": "11111111114", "departamento": "DCOM2", "formacao": "Doutorado", "data_admissao": None, "tipo_jornada_trabalho": "DE", "salario": 6000.0},
 ]
 
-# ==============================================================================
-# 4. CURSOS (5)
-# ==============================================================================
 cursos = [
     {"id_curso": 1, "nome": "Ciência da Computação", "grau": "Bacharelado", "turno": "Vespertino", "campus": "São Cristóvão", "nivel": "Graduação"},
     {"id_curso": 2, "nome": "Sistemas de Informação", "grau": "Bacharelado", "turno": "Noturno", "campus": "São Cristóvão", "nivel": "Graduação"},
@@ -97,9 +76,6 @@ cursos = [
     {"id_curso": 5, "nome": "Inteligência Artificial", "grau": "Bacharelado", "turno": "Vespertino", "campus": "São Cristóvão", "nivel": "Graduação"},
 ]
 
-# ==============================================================================
-# 5. ESTUDANTES + VINCULOS EMBUTIDOS (13)
-# ==============================================================================
 estudantes = [
     {"mat_estudante": "E101", "cpf": "22222222201", "mc": 7.0, "ano_ingresso": 2021, "vinculos": [{"id_vinculo": 1, "id_curso": 3, "data_entrada": None, "status": "Ativo", "data_saida": None}]},
     {"mat_estudante": "E102", "cpf": "22222222202", "mc": 8.3, "ano_ingresso": 2021, "vinculos": [{"id_vinculo": 2, "id_curso": 2, "data_entrada": None, "status": "Ativo", "data_saida": None}]},
@@ -116,9 +92,6 @@ estudantes = [
     {"mat_estudante": "E113", "cpf": "22222222213", "mc": 8.1, "ano_ingresso": 2024, "vinculos": [{"id_vinculo": 13, "id_curso": 2, "data_entrada": None, "status": "Ativo", "data_saida": None}]},
 ]
 
-# ==============================================================================
-# 6. PROJETOS + PLANOS EMBUTIDOS (5 projetos, 6 planos)
-# ==============================================================================
 projetos = [
     {
         "id_projeto": 1,
@@ -134,9 +107,6 @@ projetos = [
     {"id_projeto": 5, "descricao": "Projeto 5", "planos": [{"mat_professor": "P600", "mat_estudante": "E108", "ano": 2018}]},
 ]
 
-# ==============================================================================
-# 7. DISCIPLINAS (19)
-# ==============================================================================
 disciplinas = [
     {"cod_disc": "COMP0196", "nome": "Fundamentos da Computação", "pre_req": None, "creditos": 4, "depto_responsavel": "DCOMP"},
     {"cod_disc": "COMP0197", "nome": "Programação Imperativa", "pre_req": None, "creditos": 6, "depto_responsavel": "DCOMP"},
@@ -159,17 +129,11 @@ disciplinas = [
     {"cod_disc": "FISI0051", "nome": "Física B", "pre_req": "FISI0050", "creditos": 4, "depto_responsavel": "DFI"},
 ]
 
-# ==============================================================================
-# 8. SEMESTRES (2)
-# ==============================================================================
 semestres = [
     {"ano": 2017, "semestre": 2, "data_inicio": None, "data_fim": None},
     {"ano": 2019, "semestre": 1, "data_inicio": None, "data_fim": None},
 ]
 
-# ==============================================================================
-# 9. TURMAS + LECIONA + CURSA EMBUTIDOS (27 turmas, 22 leciona, 69 cursa)
-# ==============================================================================
 turmas_base = [
     (1, "COMP0212", 1, 2017, 2),
     (2, "COMP0213", 1, 2017, 2),
@@ -232,50 +196,57 @@ cursa_rows = [
     ("E106", 25, 6.0), ("E111", 25, 7.5), ("E109", 25, 6.0), ("E112", 25, 9.0),
 ]
 
-leciona_por_turma: dict[int, list[str]] = {}
-for id_turma, mat_prof in leciona_rows:
-    leciona_por_turma.setdefault(id_turma, []).append(mat_prof)
+def montar_turmas() -> list[dict]:
+    leciona_por_turma: dict[int, list[str]] = {}
+    for id_turma, mat_prof in leciona_rows:
+        leciona_por_turma.setdefault(id_turma, []).append(mat_prof)
 
-cursa_por_turma: dict[int, list[dict]] = {}
-for mat_est, id_turma, nota in cursa_rows:
-    cursa_por_turma.setdefault(id_turma, []).append({"mat_estudante": mat_est, "nota": nota})
+    cursa_por_turma: dict[int, list[dict]] = {}
+    for mat_est, id_turma, nota in cursa_rows:
+        cursa_por_turma.setdefault(id_turma, []).append({"mat_estudante": mat_est, "nota": nota})
 
-turmas = [
-    {
-        "id_turma": id_t,
-        "cod_disc": cod_d,
-        "numero": num,
-        "ano": ano,
-        "semestre": sem,
-        "professores": leciona_por_turma.get(id_t, []),
-        "alocacoes": [],
-        "cursa": cursa_por_turma.get(id_t, []),
-    }
-    for (id_t, cod_d, num, ano, sem) in turmas_base
-]
+    return [
+        {
+            "id_turma": id_t,
+            "cod_disc": cod_d,
+            "numero": num,
+            "ano": ano,
+            "semestre": sem,
+            "professores": leciona_por_turma.get(id_t, []),
+            "alocacoes": [],
+            "cursa": cursa_por_turma.get(id_t, []),
+        }
+        for (id_t, cod_d, num, ano, sem) in turmas_base
+    ]
 
-# ==============================================================================
-# INSERÇÃO NO MONGODB
-# ==============================================================================
-carga = [
-    ("departamentos", departamentos),
-    ("usuarios", usuarios),
-    ("professores", professores),
-    ("cursos", cursos),
-    ("estudantes", estudantes),
-    ("projetos", projetos),
-    ("disciplinas", disciplinas),
-    ("semestres", semestres),
-    ("turmas", turmas),
-    ("salas", []),
-    ("horarios", []),
-]
 
-for nome_col, docs in carga:
-    db[nome_col].delete_many({})
-    if docs:
-        db[nome_col].insert_many(docs)
-    print(f"  {nome_col:<15} -> {db[nome_col].count_documents({}):>3} documentos")
+def main():
+    carga = [
+        ("departamentos", departamentos),
+        ("usuarios", usuarios),
+        ("professores", professores),
+        ("cursos", cursos),
+        ("estudantes", estudantes),
+        ("projetos", projetos),
+        ("disciplinas", disciplinas),
+        ("semestres", semestres),
+        ("turmas", montar_turmas()),
+        ("salas", []),
+        ("horarios", []),
+    ]
 
-print("\nSeed concluído com sucesso!")
-client.close()
+    client, db = get_db()
+    try:
+        for nome_col, docs in carga:
+            db[nome_col].delete_many({})
+            if docs:
+                db[nome_col].insert_many(docs)
+            total = db[nome_col].count_documents({})
+            print(f"{nome_col:<15} -> {total:>3} documentos")
+        print("\nSeed concluído.")
+    finally:
+        client.close()
+
+
+if __name__ == "__main__":
+    main()
